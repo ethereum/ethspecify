@@ -113,7 +113,7 @@ def load_config(directory=None):
         try:
             with open(config_path, 'r') as f:
                 config = yaml.safe_load(f)
-                if not config:
+                if not isinstance(config, dict) or not config:
                     return {}
 
                 # Get version from config, default to 'nightly'
@@ -168,10 +168,11 @@ def strip_comments(code):
 
     # Dictionary: line_index -> list of (column, token_string)
     non_comment_tokens = {}
+    multiline_continuation_lines = set()
 
     # Tokenize the entire code
     tokens = tokenize.generate_tokens(io.StringIO(code).readline)
-    for ttype, tstring, (srow, scol), _, _ in tokens:
+    for ttype, tstring, (srow, scol), (erow, _), _ in tokens:
         # Skip comments and pure newlines
         if ttype == tokenize.COMMENT:
             continue
@@ -179,12 +180,17 @@ def strip_comments(code):
             continue
         # Store all other tokens, adjusting line index to be zero-based
         non_comment_tokens.setdefault(srow - 1, []).append((scol, tstring))
+        if erow > srow:
+            multiline_continuation_lines.update(range(srow, erow))
 
     final_lines = []
     # Reconstruct or skip lines
     for i, original_line in enumerate(code_lines):
         # If the line has no non-comment tokens
         if i not in non_comment_tokens:
+            # Skip continuation lines already emitted as part of a multi-line token
+            if i in multiline_continuation_lines:
+                continue
             # Check whether the original line is truly blank (just whitespace)
             if original_line.strip():
                 # The line wasn't empty => it was a comment-only line, so skip it
